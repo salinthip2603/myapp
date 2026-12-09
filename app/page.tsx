@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type Screen = "home" | "seats" | "booking" | "success";
+type AuthMode = "login" | "register";
 
 const busImage =
   "https://images.unsplash.com/photo-1570125909232-eb263c188f7e?w=1000&q=85";
@@ -42,24 +43,95 @@ const allSeats = [
 const occupiedSeats = ["1C", "2D", "3D", "4A", "5C"];
 
 export default function Home() {
+  const [authMode, setAuthMode] = useState<AuthMode>("login");
+  const [authLoading, setAuthLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [user, setUser] = useState("");
+
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+
   const [screen, setScreen] = useState<Screen>("home");
   const [from, setFrom] = useState("กรุงเทพฯ");
   const [to, setTo] = useState("เชียงใหม่");
-  const [date, setDate] = useState("2026-11-25");
-  const [selectedSeats, setSelectedSeats] = useState<string[]>([
-    "3A",
-    "3B",
-  ]);
+  const [date, setDate] = useState("2026-12-10");
+  const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [payment, setPayment] = useState("บัตรเครดิต / เดบิต");
-  const [bookingCode] = useState("BK2568001234");
+  const [bookingCode, setBookingCode] = useState("");
   const [activeTab, setActiveTab] = useState("หน้าแรก");
 
   const price =
     destinations.find((item) => item.name === to)?.price ?? 650;
 
   const total = selectedSeats.length * price;
+
+  useEffect(() => {
+    fetch("/api/auth")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.user?.username) {
+          setUser(data.user.username);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setAuthLoading(false));
+  }, []);
+
+  const handleAuth = async () => {
+    if (!username.trim() || !password) {
+      alert("กรุณากรอกชื่อผู้ใช้และรหัสผ่าน");
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      const response = await fetch("/api/auth", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: authMode,
+          username: username.trim(),
+          password,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        alert(data.message || "ไม่สามารถดำเนินการได้");
+        return;
+      }
+
+      setUser(data.user.username);
+      setPassword("");
+      setUsername("");
+      alert(data.message);
+    } catch {
+      alert("ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const logout = async () => {
+    if (!confirm("ต้องการออกจากระบบหรือไม่?")) return;
+
+    try {
+      await fetch("/api/auth", { method: "DELETE" });
+      setUser("");
+      setScreen("home");
+      setActiveTab("หน้าแรก");
+      alert("ออกจากระบบเรียบร้อยแล้ว");
+    } catch {
+      alert("ไม่สามารถออกจากระบบได้");
+    }
+  };
 
   const toggleSeat = (seat: string) => {
     if (occupiedSeats.includes(seat)) return;
@@ -68,8 +140,8 @@ export default function Home() {
       current.includes(seat)
         ? current.filter((item) => item !== seat)
         : current.length < 5
-        ? [...current, seat]
-        : current
+          ? [...current, seat]
+          : current
     );
   };
 
@@ -78,6 +150,13 @@ export default function Home() {
       alert("ต้นทางและปลายทางต้องไม่เหมือนกัน");
       return;
     }
+
+    if (!date) {
+      alert("กรุณาเลือกวันเดินทาง");
+      return;
+    }
+
+    setSelectedSeats([]);
     setScreen("seats");
   };
 
@@ -86,6 +165,7 @@ export default function Home() {
       alert("กรุณาเลือกที่นั่งก่อน");
       return;
     }
+
     setScreen("booking");
   };
 
@@ -94,28 +174,34 @@ export default function Home() {
       alert("กรุณากรอกชื่อและเบอร์โทรศัพท์");
       return;
     }
+
     if (phone.length < 9) {
       alert("กรุณาตรวจสอบเบอร์โทรศัพท์");
       return;
     }
+
+    setBookingCode(
+      "BK" + Date.now().toString().slice(-10)
+    );
+
     setScreen("success");
   };
 
   const resetApp = () => {
     setScreen("home");
-    setSelectedSeats(["3A", "3B"]);
+    setSelectedSeats([]);
     setName("");
     setPhone("");
     setActiveTab("หน้าแรก");
   };
 
-  const formattedDate = new Date(
-    `${date}T00:00:00`
-  ).toLocaleDateString("th-TH", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const formattedDate = date
+    ? new Date(`${date}T00:00:00`).toLocaleDateString("th-TH", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "-";
 
   const ScreenHeader = ({
     title,
@@ -136,6 +222,139 @@ export default function Home() {
     </div>
   );
 
+  if (authLoading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#0b080e] text-white">
+        <div className="text-center">
+          <div className="mb-4 text-5xl font-black">
+            Bus<span className="text-pink-400">Go</span>
+          </div>
+          <p className="text-gray-400">กำลังตรวจสอบบัญชี...</p>
+        </div>
+      </main>
+    );
+  }
+
+  // LOGIN / REGISTER
+  if (!user) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#0b080e] px-4 py-8 text-white">
+        <div className="w-full max-w-[420px] rounded-[32px] border border-pink-400/30 bg-[#17121c] p-7 shadow-[0_0_50px_rgba(236,72,153,0.15)]">
+          <div className="mb-7 text-center">
+            <div className="mb-3 text-6xl text-pink-400">▣</div>
+            <h1 className="text-4xl font-black">
+              Bus<span className="text-pink-400">Go</span>
+            </h1>
+            <p className="mt-2 text-sm text-gray-400">
+              เดินทางสะดวก ทุกเส้นทาง
+            </p>
+          </div>
+
+          <div className="mb-6 grid grid-cols-2 rounded-xl bg-[#29232f] p-1">
+            <button
+              onClick={() => setAuthMode("login")}
+              className={`rounded-lg py-3 font-bold ${
+                authMode === "login"
+                  ? "bg-gradient-to-r from-pink-500 to-pink-300 text-black"
+                  : "text-gray-400"
+              }`}
+            >
+              เข้าสู่ระบบ
+            </button>
+
+            <button
+              onClick={() => setAuthMode("register")}
+              className={`rounded-lg py-3 font-bold ${
+                authMode === "register"
+                  ? "bg-gradient-to-r from-pink-500 to-pink-300 text-black"
+                  : "text-gray-400"
+              }`}
+            >
+              สมัครสมาชิก
+            </button>
+          </div>
+
+          <h2 className="mb-5 text-center text-xl font-bold">
+            {authMode === "login"
+              ? "ยินดีต้อนรับกลับ ♡"
+              : "สร้างบัญชี BusGo"}
+          </h2>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAuth();
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label className="mb-2 block text-sm text-gray-400">
+                ชื่อผู้ใช้
+              </label>
+              <input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="กรอก Username"
+                autoComplete="username"
+                className="w-full rounded-xl border border-white/10 bg-[#29232f] p-4 outline-none focus:border-pink-400"
+              />
+            </div>
+
+            <div>
+              <label className="mb-2 block text-sm text-gray-400">
+                รหัสผ่าน
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="กรอก Password"
+                  autoComplete={
+                    authMode === "login"
+                      ? "current-password"
+                      : "new-password"
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-[#29232f] p-4 pr-16 outline-none focus:border-pink-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-4 top-4 text-sm text-pink-300"
+                >
+                  {showPassword ? "ซ่อน" : "แสดง"}
+                </button>
+              </div>
+            </div>
+
+            {authMode === "register" && (
+              <p className="text-xs text-gray-400">
+                Username ใช้ภาษาอังกฤษ ตัวเลข หรือ _ จำนวน 3-30 ตัวอักษร
+                และรหัสผ่านอย่างน้อย 6 ตัวอักษร
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full rounded-full bg-gradient-to-r from-pink-500 to-pink-300 py-4 font-black text-black shadow-lg shadow-pink-500/20 transition hover:brightness-110 disabled:opacity-50"
+            >
+              {submitting
+                ? "กำลังดำเนินการ..."
+                : authMode === "login"
+                  ? "เข้าสู่ระบบ →"
+                  : "สมัครสมาชิก →"}
+            </button>
+          </form>
+
+          <p className="mt-6 text-center text-xs text-gray-500">
+            BusGo • Bus Ticket Booking
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   const BottomNav = () => (
     <div className="sticky bottom-0 z-20 grid grid-cols-4 border-t border-white/10 bg-[#17121c]/95 px-2 py-3 backdrop-blur-xl">
       {[
@@ -148,19 +367,29 @@ export default function Home() {
           key={label}
           onClick={() => {
             setActiveTab(label);
-            if (label === "หน้าแรก") setScreen("home");
-            if (label === "การจองของฉัน") {
-              alert("ยังไม่มีรายการจองอื่นใน Prototype นี้");
+
+            if (label === "หน้าแรก") {
+              setScreen("home");
             }
+
+            if (label === "การจองของฉัน") {
+              alert(
+                "ยังไม่มีรายการจองอื่นในระบบตัวอย่างนี้"
+              );
+            }
+
             if (label === "ช่วยเหลือ") {
               alert("ติดต่อ Call Center: 02-000-0000");
             }
+
             if (label === "โปรไฟล์") {
-              alert("ระบบโปรไฟล์ยังไม่เปิดใช้งาน");
+              alert(`ชื่อผู้ใช้: ${user}`);
             }
           }}
           className={`flex flex-col items-center gap-1 text-xs ${
-            activeTab === label ? "text-pink-400" : "text-gray-400"
+            activeTab === label
+              ? "text-pink-400"
+              : "text-gray-400"
           }`}
         >
           <span className="text-2xl">{icon}</span>
@@ -174,7 +403,6 @@ export default function Home() {
     <main className="min-h-screen bg-[#0b080e] px-3 py-6 text-white sm:px-6">
       <div className="mx-auto max-w-[430px] overflow-hidden rounded-[35px] border border-pink-400/30 bg-[#17121c] shadow-[0_0_50px_rgba(236,72,153,0.16)]">
 
-        {/* HOME SCREEN */}
         {screen === "home" && (
           <>
             <div className="relative">
@@ -187,22 +415,20 @@ export default function Home() {
               />
 
               <div className="absolute left-5 right-5 top-5 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <span className="text-4xl text-pink-400">▣</span>
-                  <div>
-                    <h1 className="text-3xl font-black">
-                      Bus<span className="text-pink-400">Go</span>
-                    </h1>
-                    <p className="text-xs text-gray-200">
-                      เดินทางสะดวก ทุกเส้นทาง
-                    </p>
-                  </div>
+                <div>
+                  <h1 className="text-3xl font-black">
+                    Bus<span className="text-pink-400">Go</span>
+                  </h1>
+                  <p className="text-xs text-gray-200">
+                    สวัสดี, {user}
+                  </p>
                 </div>
+
                 <button
-                  onClick={() => alert("ไม่มีการแจ้งเตือนใหม่")}
-                  className="text-2xl"
+                  onClick={logout}
+                  className="rounded-full border border-white/30 bg-black/30 px-4 py-2 text-xs"
                 >
-                  ♧
+                  ออกจากระบบ
                 </button>
               </div>
 
@@ -219,18 +445,8 @@ export default function Home() {
             </div>
 
             <div className="px-4 pb-5">
-              <div className="mb-4 grid grid-cols-2 rounded-xl bg-[#29232f] p-1">
-                <button className="rounded-lg bg-gradient-to-r from-pink-500 to-pink-400 py-3 font-bold text-black">
-                  ▣ จองตั๋วรถ
-                </button>
-                <button
-                  onClick={() =>
-                    alert("กรุณาเข้าสู่ระบบเพื่อเช็กสถานะ")
-                  }
-                  className="rounded-lg py-3 text-sm text-gray-300"
-                >
-                  ▤ เช็กสถานะ
-                </button>
+              <div className="mb-4 rounded-xl bg-[#29232f] p-3 text-center text-sm font-bold text-pink-300">
+                ▣ จองตั๋วรถโดยสาร
               </div>
 
               <div className="space-y-3">
@@ -243,13 +459,20 @@ export default function Home() {
                     onChange={(e) => setFrom(e.target.value)}
                     className="w-full bg-transparent font-semibold outline-none"
                   >
-                    {["กรุงเทพฯ", "เชียงใหม่", "ขอนแก่น", "ภูเก็ต"].map(
-                      (city) => (
-                        <option key={city} value={city} className="bg-[#29232f]">
-                          {city}
-                        </option>
-                      )
-                    )}
+                    {[
+                      "กรุงเทพฯ",
+                      "เชียงใหม่",
+                      "ขอนแก่น",
+                      "ภูเก็ต",
+                    ].map((city) => (
+                      <option
+                        key={city}
+                        value={city}
+                        className="bg-[#29232f]"
+                      >
+                        {city}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -262,13 +485,20 @@ export default function Home() {
                     onChange={(e) => setTo(e.target.value)}
                     className="w-full bg-transparent font-semibold outline-none"
                   >
-                    {["เชียงใหม่", "ขอนแก่น", "ภูเก็ต", "กรุงเทพฯ"].map(
-                      (city) => (
-                        <option key={city} value={city} className="bg-[#29232f]">
-                          {city}
-                        </option>
-                      )
-                    )}
+                    {[
+                      "เชียงใหม่",
+                      "ขอนแก่น",
+                      "ภูเก็ต",
+                      "กรุงเทพฯ",
+                    ].map((city) => (
+                      <option
+                        key={city}
+                        value={city}
+                        className="bg-[#29232f]"
+                      >
+                        {city}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -278,6 +508,7 @@ export default function Home() {
                   </label>
                   <input
                     type="date"
+                    min={new Date().toISOString().slice(0, 10)}
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
                     className="w-full bg-transparent font-semibold text-white outline-none"
@@ -294,12 +525,9 @@ export default function Home() {
 
               <div className="mb-3 mt-6 flex items-center justify-between">
                 <h3 className="font-bold">เส้นทางยอดนิยม</h3>
-                <button
-                  onClick={() => alert("แสดงเส้นทางทั้งหมด")}
-                  className="text-xs text-pink-400"
-                >
-                  ดูทั้งหมด ›
-                </button>
+                <span className="text-xs text-pink-400">
+                  Popular routes
+                </span>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
@@ -318,7 +546,9 @@ export default function Home() {
                       className="h-20 w-full object-cover"
                     />
                     <div className="p-2">
-                      <p className="text-xs font-bold">{item.from}</p>
+                      <p className="text-xs font-bold">
+                        {item.from}
+                      </p>
                       <p className="text-xs text-pink-300">
                         → {item.name}
                       </p>
@@ -330,11 +560,11 @@ export default function Home() {
                 ))}
               </div>
             </div>
+
             <BottomNav />
           </>
         )}
 
-        {/* SEAT SCREEN */}
         {screen === "seats" && (
           <>
             <ScreenHeader
@@ -392,9 +622,6 @@ export default function Home() {
 
                     return (
                       <div key={seat} className="contents">
-                        {index % 4 === 0 && (
-                          <div className="hidden" />
-                        )}
                         <button
                           onClick={() => toggleSeat(seat)}
                           disabled={occupied}
@@ -402,12 +629,13 @@ export default function Home() {
                             occupied
                               ? "cursor-not-allowed bg-gray-600 text-gray-400"
                               : selected
-                              ? "bg-gradient-to-br from-pink-400 to-pink-600 text-black shadow-lg shadow-pink-500/30"
-                              : "bg-gray-100 text-gray-900 hover:bg-pink-200"
+                                ? "bg-gradient-to-br from-pink-400 to-pink-600 text-black shadow-lg shadow-pink-500/30"
+                                : "bg-gray-100 text-gray-900 hover:bg-pink-200"
                           }`}
                         >
                           {seat}
                         </button>
+
                         {index % 4 === 1 && (
                           <div className="flex items-center justify-center text-[10px] text-gray-500">
                             |
@@ -434,12 +662,15 @@ export default function Home() {
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs text-gray-400">รวมทั้งหมด</p>
+                    <p className="text-xs text-gray-400">
+                      รวมทั้งหมด
+                    </p>
                     <p className="text-xl font-black text-pink-400">
                       ฿{total.toLocaleString("th-TH")}
                     </p>
                   </div>
                 </div>
+
                 <button
                   onClick={goBooking}
                   className="mt-4 w-full rounded-full bg-gradient-to-r from-pink-500 to-pink-300 py-4 font-black text-black"
@@ -451,7 +682,6 @@ export default function Home() {
           </>
         )}
 
-        {/* BOOKING SCREEN */}
         {screen === "booking" && (
           <>
             <ScreenHeader
@@ -524,7 +754,9 @@ export default function Home() {
                   type="tel"
                   value={phone}
                   onChange={(e) =>
-                    setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
+                    setPhone(
+                      e.target.value.replace(/\D/g, "").slice(0, 10)
+                    )
                   }
                   placeholder="กรอกเบอร์โทรศัพท์"
                   className="w-full rounded-xl border border-white/10 bg-[#17121c] p-3 text-sm outline-none focus:border-pink-400"
@@ -532,7 +764,9 @@ export default function Home() {
               </div>
 
               <div className="rounded-2xl bg-[#29232f] p-4">
-                <h3 className="mb-3 font-bold">ช่องทางการชำระเงิน</h3>
+                <h3 className="mb-3 font-bold">
+                  ช่องทางการชำระเงิน
+                </h3>
                 {[
                   ["บัตรเครดิต / เดบิต", "💳"],
                   ["พร้อมเพย์", "▣"],
@@ -566,6 +800,7 @@ export default function Home() {
               >
                 💳 ยืนยันการจอง
               </button>
+
               <p className="text-center text-xs text-gray-500">
                 * Prototype สำหรับทดลองใช้งาน ยังไม่มีการตัดเงินจริง
               </p>
@@ -573,7 +808,6 @@ export default function Home() {
           </>
         )}
 
-        {/* SUCCESS SCREEN */}
         {screen === "success" && (
           <div className="flex min-h-[780px] flex-col items-center justify-between px-5 py-10 text-center">
             <div className="w-full">
@@ -610,6 +844,14 @@ export default function Home() {
 
               <div className="mt-5 rounded-2xl bg-[#29232f] p-4 text-left text-sm">
                 <div className="flex justify-between">
+                  <span className="text-gray-400">ผู้จอง</span>
+                  <span>{name}</span>
+                </div>
+                <div className="mt-3 flex justify-between">
+                  <span className="text-gray-400">เบอร์โทร</span>
+                  <span>{phone}</span>
+                </div>
+                <div className="mt-3 flex justify-between">
                   <span className="text-gray-400">เส้นทาง</span>
                   <span>{from} → {to}</span>
                 </div>
@@ -644,13 +886,14 @@ export default function Home() {
               <button
                 onClick={() =>
                   alert(
-                    `รายละเอียดการจอง\nหมายเลข: ${bookingCode}\nผู้โดยสาร: ${name}\nเบอร์โทร: ${phone}`
+                    `รายละเอียดการจอง\nหมายเลข: ${bookingCode}\nผู้โดยสาร: ${name}\nเบอร์โทร: ${phone}\nเส้นทาง: ${from} → ${to}\nที่นั่ง: ${selectedSeats.join(", ")}`
                   )
                 }
                 className="w-full rounded-full bg-gradient-to-r from-pink-500 to-pink-300 py-4 font-black text-black"
               >
                 ▣ ดูรายละเอียดการจอง
               </button>
+
               <button
                 onClick={resetApp}
                 className="mt-3 w-full rounded-full border border-pink-400 py-4 font-bold text-pink-300"
@@ -669,7 +912,7 @@ export default function Home() {
       </div>
 
       <p className="mt-5 text-center text-xs text-gray-500">
-        BusGo • Bus Ticket Booking Prototype
+        BusGo • Bus Ticket Booking
       </p>
     </main>
   );
